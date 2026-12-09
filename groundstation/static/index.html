@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gimbal Yer İstasyonu</title>
+<style>
+:root {
+  --bg: #eceff2; --surface: #ffffff; --ink: #15202b; --muted: #5a6876; --line: #c9d1d9;
+  --accent: #d9590f; --base: #3f7aa8; --ok: #1f8a43; --bad: #c93434;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f151b; --surface: #18222c; --ink: #e5ecf1; --muted: #93a2b0; --line: #2d3b49;
+    --accent: #ff8a3d; --base: #7fb0d6; --ok: #4cc777; --bad: #f07070; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, "Segoe UI", sans-serif;
+  padding: 14px max(14px, env(safe-area-inset-right)) 24px max(14px, env(safe-area-inset-left)); }
+.wrap { max-width: 1240px; margin: auto; display: grid; gap: 12px; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+h1 { margin: 0; font-size: 20px; }
+h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; align-items: start; }
+@media (max-width: 880px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.column { display: grid; gap: 12px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+.on .dot { background: var(--ok); }
+canvas { display: block; width: 100%; height: 210px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; }
+.legend i { display: inline-block; width: 14px; height: 2px; margin-right: 5px; vertical-align: middle; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.stat { background: var(--bg); border-radius: 6px; padding: 7px 10px; }
+.stat span { display: block; color: var(--muted); font-size: 12px; }
+.stat b { font: 500 17px ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+button { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; cursor: pointer; min-height: 38px; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.field { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 8px; }
+.field output { color: var(--muted); font: 12px ui-monospace, Consolas, monospace; }
+.field input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.gains { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.gains label { font-size: 12px; color: var(--muted); display: grid; gap: 2px; }
+.gains input { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; }
+.row button { flex: 1 1 auto; }
+#message { min-height: 20px; font-size: 13px; color: var(--muted); }
+#message.error { color: var(--bad); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+ul.logs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+ul.logs a { color: var(--ink); overflow-wrap: anywhere; }
+.note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Gimbal Yer İstasyonu</h1>
+    <span class="pill" id="link"><span class="dot"></span><span id="link-text">Bağlantı bekleniyor</span></span>
+  </header>
+
+  <div class="grid">
+    <div class="column">
+      <section class="card">
+        <h2>Roll</h2>
+        <canvas id="chart-roll" role="img" aria-label="Son 10 saniyede roll açıları"></canvas>
+        <div class="legend"><span><i style="background:var(--base)"></i>Taban</span><span><i style="background:var(--accent)"></i>Yük</span><span><i style="background:var(--muted)"></i>Hedef</span></div>
+      </section>
+      <section class="card">
+        <h2>Pitch</h2>
+        <canvas id="chart-pitch" role="img" aria-label="Son 10 saniyede pitch açıları"></canvas>
+      </section>
+      <section class="card">
+        <h2>Durum</h2>
+        <div class="stats">
+          <div class="stat"><span>Yük roll hatası (RMS, 2 sn)</span><b id="s-rms">–</b></div>
+          <div class="stat"><span>Telemetri</span><b id="s-rate">–</b></div>
+          <div class="stat"><span>Kayıp paket</span><b id="s-lost">–</b></div>
+          <div class="stat"><span>CRC hatası</span><b id="s-crc">–</b></div>
+          <div class="stat"><span>Döngü süresi</span><b id="s-loop">–</b></div>
+          <div class="stat"><span>Kart durumu</span><b id="s-mode">–</b></div>
+          <div class="stat"><span>Filtre süresi (Tam. / Madg.)</span><b id="s-filter">–</b></div>
+        </div>
+      </section>
+      <section class="card" id="results-card" hidden>
+        <h2>Son otomatik test</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Evre</th><th class="num">Yük RMS (°)</th><th class="num">Taban RMS (°)</th><th class="num">Bastırma</th></tr></thead>
+          <tbody id="results"></tbody>
+        </table></div>
+        <p class="note">Değerler platform IMU kestirimidir; bu ölçüm IMU'nun kendi hatasını göremez.</p>
+      </section>
+    </div>
+
+    <aside class="column">
+      <section class="card">
+        <h2>Mod</h2>
+        <div class="modes" role="group" aria-label="Kontrol modu">
+          <button type="button" data-mode="off">Kapalı</button>
+          <button type="button" data-mode="fb">Geri besleme</button>
+          <button type="button" data-mode="ff">Geri + ileri</button>
+          <button type="button" data-mode="park">Park</button>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Sarsıntı tablası</h2>
+        <div class="field"><label for="amp">Genlik</label><output id="amp-o"></output><input id="amp" type="range" min="0" max="15" step="0.5"></div>
+        <div class="field"><label for="freq">Frekans</label><output id="freq-o"></output><input id="freq" type="range" min="0.1" max="3" step="0.1"></div>
+      </section>
+      <section class="card">
+        <h2>Hedef açı</h2>
+        <div class="field"><label for="ref-roll">Roll</label><output id="ref-roll-o"></output><input id="ref-roll" type="range" min="-25" max="25" step="1" value="0"></div>
+        <div class="field"><label for="ref-pitch">Pitch</label><output id="ref-pitch-o"></output><input id="ref-pitch" type="range" min="-25" max="25" step="1" value="0"></div>
+      </section>
+      <section class="card">
+        <h2>Filtre</h2>
+        <div class="modes" role="group" aria-label="Açı filtresi" style="margin-bottom:12px">
+          <button type="button" data-filter="complementary">Tamamlayıcı</button>
+          <button type="button" data-filter="madgwick">Madgwick</button>
+        </div>
+        <h2>Kontrolcü</h2>
+        <form id="gains-form">
+          <div class="gains">
+            <label>Kp<input id="kp" type="number" step="0.01" min="0" max="100"></label>
+            <label>Ki<input id="ki" type="number" step="0.1" min="0" max="100"></label>
+            <label>Kd<input id="kd" type="number" step="0.001" min="0" max="10"></label>
+            <label>τ (ms)<input id="lead" type="number" step="1" min="0" max="500"></label>
+          </div>
+          <button type="submit" style="width:100%">Uygula</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Kayıt ve test</h2>
+        <div class="row">
+          <button type="button" id="record">Kaydı başlat</button>
+          <button type="button" id="test" class="primary">Otomatik test (30 sn)</button>
+        </div>
+        <p class="note" id="record-state"></p>
+        <div id="message" role="status"></div>
+      </section>
+      <section class="card">
+        <h2>Kayıt dosyaları</h2>
+        <ul class="logs" id="logs"></ul>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const WINDOW_MS = 10000;
+const CHART_RANGE = 20;
+const samples = [];
+let lastStatus = null;
+
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = (value, digits = 1) => value.toFixed(digits).replace(".", ",");
+
+async function post(path, body = {}) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Sunucu hatası (${res.status})`);
+  return data;
+}
+
+function show(text, isError = false) {
+  const el = $("message");
+  el.textContent = text;
+  el.classList.toggle("error", isError);
+}
+
+const MODE_TEXT = { off: "Kapalı", fb: "Geri besleme", ff: "Geri + ileri", park: "Park", calibrating: "Kalibrasyon", fault: "Hata" };
+const FLAG_TEXT = {
+  platform_imu: "Platform IMU'su okunamıyor. Kablolarını kontrol edin.",
+  base_imu: "Taban IMU'su okunamıyor. Kablolarını kontrol edin.",
+  watchdog_reset: "Kart watchdog nedeniyle yeniden başladı.",
+};
+let lastWarning = "";
+
+const RESULT_TEXT = {
+  timeout: "Kart yanıt vermedi. USB bağlantısını kontrol edin.",
+  rejected: "Kart değeri reddetti; izin verilen aralığın dışında olabilir.",
+  disconnected: "Kart bağlı değil. USB bağlantısını kontrol edin.",
+};
+
+async function command(body, success) {
+  try {
+    const { result } = await post("/api/command", body);
+    if (result === "ok") show(success);
+    else show(RESULT_TEXT[result] || "Komut uygulanamadı.", true);
+  } catch (err) {
+    show(err.message, true);
+  }
+}
+
+document.querySelectorAll("[data-mode]").forEach((button) => {
+  button.addEventListener("click", () => command({ cmd: "mode", value: button.dataset.mode }, `Mod değişti: ${button.textContent}`));
+});
+
+const FILTER_TEXT = { complementary: "Tamamlayıcı", madgwick: "Madgwick" };
+document.querySelectorAll("[data-filter]").forEach((button) => {
+  button.addEventListener("click", () => command({ cmd: "filter", value: button.dataset.filter }, `Filtre değişti: ${FILTER_TEXT[button.dataset.filter]}`));
+});
+
+let sendTimer = null;
+function debounced(action) {
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(action, 150);
+}
+
+function bindSlider(id, format, send) {
+  const input = $(id), output = $(`${id}-o`);
+  const update = () => { output.textContent = format(parseFloat(input.value)); };
+  input.addEventListener("input", () => { update(); debounced(send); });
+  update();
+  return update;
+}
+const sendShake = () => command({ cmd: "shake", amp: +$("amp").value, freq: +$("freq").value }, "Sarsıntı ayarı uygulandı.");
+const sendRef = () => command({ cmd: "ref", roll: +$("ref-roll").value, pitch: +$("ref-pitch").value }, "Hedef açı uygulandı.");
+const sliderUpdates = [
+  bindSlider("amp", (v) => `±${fmt(v)}°`, sendShake),
+  bindSlider("freq", (v) => `${fmt(v)} Hz`, sendShake),
+  bindSlider("ref-roll", (v) => `${v}°`, sendRef),
+  bindSlider("ref-pitch", (v) => `${v}°`, sendRef),
+];
+
+$("gains-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await command({ cmd: "gains", kp: +$("kp").value, ki: +$("ki").value, kd: +$("kd").value }, "Katsayılar uygulandı.");
+  await command({ cmd: "lead", seconds: +$("lead").value / 1000 }, "Katsayılar ve τ uygulandı.");
+});
+
+$("record").addEventListener("click", async () => {
+  try {
+    if (lastStatus && lastStatus.recording) {
+      await post("/api/record/stop");
+      show("Kayıt durduruldu.");
+    } else {
+      const { name } = await post("/api/record/start");
+      show(`Kayıt başladı: ${name}`);
+    }
+    refreshLogs();
+  } catch (err) { show(err.message, true); }
+});
+
+$("test").addEventListener("click", async () => {
+  try {
+    if (lastStatus && lastStatus.test_running) {
+      await post("/api/test/cancel");
+    } else {
+      if (+$("amp").value === 0) {
+        show("Önce sarsıntı genliğini seçin.", true);
+        return;
+      }
+      await post("/api/test/start", { amp: +$("amp").value, freq: +$("freq").value });
+      show("Otomatik test başladı.");
+    }
+  } catch (err) { show(err.message, true); }
+});
+
+async function refreshLogs() {
+  try {
+    const logs = await (await fetch("/api/logs")).json();
+    const list = $("logs");
+    list.replaceChildren();
+    if (!logs.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "Henüz kayıt yok. Kaydı başlatın veya otomatik testi çalıştırın.";
+      list.append(empty);
+    }
+    logs.slice(0, 8).forEach((log) => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = `/api/logs/${encodeURIComponent(log.name)}`;
+      link.textContent = `${log.name} (${Math.ceil(log.size / 1024)} kB)`;
+      item.append(link);
+      list.append(item);
+    });
+  } catch (err) { /* sonraki denemede yenilenir */ }
+}
+
+function drawChart(canvas, baseKey, platformKey, refKey) {
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (canvas.width !== Math.round(width * dpr)) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const left = 36, right = 6, top = 6, bottom = 8;
+  const y = (v) => top + (height - top - bottom) * (0.5 - Math.max(-CHART_RANGE, Math.min(CHART_RANGE, v)) / (2 * CHART_RANGE));
+  ctx.font = "11px ui-monospace, Consolas, monospace";
+  ctx.fillStyle = token("--muted");
+  ctx.strokeStyle = token("--line");
+  ctx.lineWidth = 1;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  [-20, -10, 0, 10, 20].forEach((v) => {
+    ctx.beginPath(); ctx.moveTo(left, y(v)); ctx.lineTo(width - right, y(v)); ctx.stroke();
+    ctx.fillText(`${v}°`, left - 5, y(v));
+  });
+  if (samples.length < 2) return;
+  const end = samples[samples.length - 1].t;
+  const x = (t) => width - right - (end - t) / WINDOW_MS * (width - left - right);
+  const line = (key, color, lineWidth, dash = []) => {
+    ctx.strokeStyle = color; ctx.lineWidth = lineWidth; ctx.setLineDash(dash); ctx.beginPath();
+    samples.forEach((s, i) => { i ? ctx.lineTo(x(s.t), y(s[key])) : ctx.moveTo(x(s.t), y(s[key])); });
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  line(refKey, token("--muted"), 1, [4, 3]);
+  line(baseKey, token("--base"), 1.4);
+  line(platformKey, token("--accent"), 2.2);
+}
+
+function draw() {
+  drawChart($("chart-roll"), "br", "pr", "rr");
+  drawChart($("chart-pitch"), "bp", "pp", "rp");
+}
+
+function renderResults(results) {
+  $("results-card").hidden = !results;
+  if (!results) return;
+  const body = $("results");
+  body.replaceChildren();
+  const baseline = results.find((r) => r.phase === "KAPALI");
+  results.forEach((r) => {
+    const row = document.createElement("tr");
+    const reduction = baseline && baseline.platform_rms && r.platform_rms !== null
+      ? `%${Math.round((1 - r.platform_rms / baseline.platform_rms) * 100)}` : "–";
+    [r.phase, r.platform_rms === null ? "–" : fmt(r.platform_rms, 2), r.base_rms === null ? "–" : fmt(r.base_rms, 2), r.phase === "KAPALI" ? "–" : reduction]
+      .forEach((text, i) => {
+        const cell = document.createElement("td");
+        cell.textContent = text;
+        if (i) cell.className = "num";
+        row.append(cell);
+      });
+    body.append(row);
+  });
+}
+
+function renderStatus(status) {
+  const wasRecording = lastStatus && lastStatus.recording;
+  const testEnded = lastStatus && lastStatus.test_running && !status.test_running;
+  lastStatus = status;
+  $("link").classList.toggle("on", status.connected);
+  $("link-text").textContent = status.connected ? "Kart bağlı" : "Kart bağlı değil";
+  $("s-rate").textContent = `${status.rate_hz} Hz`;
+  $("s-lost").textContent = status.lost;
+  $("s-crc").textContent = status.crc_errors;
+  $("s-loop").textContent = status.loop_us ? `${status.loop_us} µs` : "–";
+  $("s-mode").textContent = MODE_TEXT[status.mode] || "–";
+  document.querySelectorAll("[data-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === status.filter)));
+  const cycles = status.filter_cycles;
+  $("s-filter").textContent = cycles && cycles[0] ? `${fmt(cycles[0] / 168)} / ${fmt(cycles[1] / 168)} µs` : "–";
+  const warning = status.flags.map((flag) => FLAG_TEXT[flag]).filter(Boolean).join(" ");
+  if (warning !== lastWarning) {
+    lastWarning = warning;
+    if (warning) show(warning, true);
+  }
+  document.querySelectorAll("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === status.mode)));
+  $("record").textContent = status.recording ? "Kaydı durdur" : "Kaydı başlat";
+  $("record").disabled = status.test_running;
+  $("test").textContent = status.test_running ? "Testi iptal et" : "Otomatik test (30 sn)";
+  $("record-state").textContent = status.test_running ? `Test sürüyor: ${status.phase}` : status.recording ? `Kaydediliyor: ${status.recording}` : "Kayıt kapalı";
+  if (testEnded) {
+    if (status.test_error) show(`Test tamamlanamadı: ${status.test_error}`, true);
+    else show("Otomatik test tamamlandı.");
+  }
+  renderResults(status.test_results);
+  if (wasRecording && !status.recording) refreshLogs();
+}
+
+function updateRms() {
+  if (!samples.length) return;
+  const end = samples[samples.length - 1].t;
+  const recent = samples.filter((s) => s.t > end - 2000);
+  const sum = recent.reduce((acc, s) => acc + (s.pr - s.rr) ** 2, 0);
+  $("s-rms").textContent = `${fmt(Math.sqrt(sum / recent.length), 2)}°`;
+}
+
+function connect() {
+  const events = new EventSource("/events");
+  events.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    for (const sample of data.samples) {
+      if (samples.length && sample.t < samples[samples.length - 1].t) samples.length = 0;
+      samples.push(sample);
+    }
+    const end = samples.length ? samples[samples.length - 1].t : 0;
+    while (samples.length && samples[0].t < end - WINDOW_MS) samples.shift();
+    renderStatus(data.status);
+    updateRms();
+    draw();
+  };
+  events.onerror = () => {
+    $("link").classList.remove("on");
+    $("link-text").textContent = "Sunucuya ulaşılamıyor";
+  };
+}
+
+fetch("/api/defaults").then((r) => r.json()).then((d) => {
+  $("kp").value = d.kp; $("ki").value = d.ki; $("kd").value = d.kd; $("lead").value = d.lead_ms;
+  $("amp").value = d.amp; $("freq").value = d.freq;
+  $("ref-roll").value = d.ref_roll; $("ref-pitch").value = d.ref_pitch;
+  sliderUpdates.forEach((update) => update());
+});
+window.addEventListener("resize", draw);
+refreshLogs();
+connect();
+</script>
+</body>
+</html>
